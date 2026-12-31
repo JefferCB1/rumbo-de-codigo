@@ -1,3 +1,5 @@
+import { sellar, textoDe, mezclar } from './radio.js';
+
 // Coordenadas del juego: x = este, y = norte, en metros. El barco sale de (0, 0) mirando al norte.
 const ent = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const uno = l => l[ent(0, l.length - 1)];
@@ -17,6 +19,26 @@ export function rutaCercana(l) {
   return t;
 }
 const rutaEnOrden = l => l.reduce(([t, p], b) => [t + dist(p, b), b], [0, { x: 0, y: 0 }])[0];
+
+// Las 8 primeras misiones son de la isla 0. Las nuevas van siempre al final: el progreso se guarda por posición.
+export const ISLAS = ['Isla del faro', 'La radio del pirata'];
+
+// Mar de la misión 2B: 4 balizas auténticas y 4 trampas de la Urraca.
+function marConTrampas() {
+  const clave = ent(1, 1e9), p = dispersas(8, 110, 26), n = mezclar(['Alba', 'Brisa', 'Coral', 'Delta', 'Estela', 'Garza', 'Himalia', 'Isla']);
+  const buenas = p.slice(0, 4).map((q, i) => ({ ...q, nombre: n[i] }));
+  const mensaje = o => { const m = { de: o.nombre, x: o.x, y: o.y }; return { ...m, sello: sellar(textoDe(m), clave) }; };
+  const reales = buenas.map(mensaje);
+  const falsas = [
+    { nombre: n[4], sello: '', porque: 'Ese mensaje no tenía sello. «Caíste sin que me esforzara.» — La Urraca' },
+    { nombre: n[5], sello: sellar(Math.random(), ent(1, 1e9)), porque: 'Baliza falsa. «Tenía sello, sí. Lo inventé yo.» — La Urraca' },
+    ...[0, 1].map(i => ({ nombre: n[i], sello: reales[i].sello, porque: `Baliza falsa. «El sello era de ${n[i]}, pero la posición la puse yo.» — La Urraca` })),
+  ].map((f, i) => ({ ...p[4 + i], ...f }));
+  const mentiras = falsas.map(f => ({ ...mensaje(f), sello: f.sello, bueno: mensaje(f).sello }));
+  if (mentiras.some(m => m.sello === m.bueno)) return marConTrampas(); // el sello corto puede coincidir por azar
+  return { clave, mensajes: mezclar([...reales, ...mentiras.map(({ bueno, ...m }) => m)]),
+    boyas: mezclar([...buenas, ...falsas.map(({ sello, ...f }) => ({ ...f, no: true }))]) };
+}
 
 export const MISIONES = [
 { nombre: 'Primeras órdenes', concepto: 'Secuencia', sol: 16, mar: .7, auto: true, meta: 3,
@@ -79,4 +101,22 @@ export const MISIONES = [
   inicio: '// Este orden gasta demasiada batería\nfor (const b of boyas()) {\n  irA(b)\n}\n',
   solucion: 'while (boyas().length > 0) {\n  let cerca = boyas()[0]\n  for (const b of boyas()) {\n    if (b.distancia < cerca.distancia) {\n      cerca = b\n    }\n  }\n  irA(cerca)\n}\n',
   crea: () => { let l; do l = dispersas(8, 110, 28); while (rutaEnOrden(l) < rutaCercana(l) * 1.35); return { boyas: l, bateria: Math.ceil(rutaCercana(l) * 1.08) }; } },
+// ---------- Isla 1: La radio del pirata (prototipo: solo la misión 2) ----------
+{ isla: 1, num: '2A', nombre: 'Hazte pasar por ella', concepto: 'Suplantación', sol: 9, mar: .8, auto: true, meta: 6, ordenes: ['transmitir'],
+  nota: 'Las balizas se apagan solas y por la radio se oye una voz desconocida: la Urraca. Aquí atacas para aprender a defender. Este mar es de mentira; hacerlo en sistemas ajenos sin permiso es delito.',
+  texto: 'Un barco guardia de la Urraca cierra el paso, a 60 m al frente. Obedece cualquier mensaje que diga venir de ella y nunca lo comprueba. Mándalo lejos y enciende la baliza, a 100 m.',
+  ayudas: ['transmitir({\n  de: "Barco",\n  x: 80,\n  y: 60\n})', 'avanzar(100)'],
+  pista: 'El campo de es solo un texto. ¿Quién lo escribe? Tú. Y el guardia solo le hace caso a la Urraca.',
+  inicio: 'transmitir({\n  de: "Barco",\n  x: 80,\n  y: 60\n})\navanzar(100)\n',
+  solucion: 'transmitir({\n  de: "Urraca",\n  x: 80,\n  y: 60\n})\navanzar(100)\n',
+  tierra: 'Los barcos reales anuncian su posición con un sistema llamado AIS, que no comprueba quién habla. Por eso pueden aparecer barcos falsos en los mapas. Con el remitente de un correo o de un SMS pasa algo parecido.',
+  crea: () => ({ boyas: [{ x: 0, y: 100, nombre: 'Coral' }], guardia: { x: 0, y: 60, linea: 44, lejos: 50 } }) },
+{ isla: 1, num: '2B', nombre: 'El sello del Faro', concepto: 'Autenticación de mensajes', sol: 5, mar: .9, niebla: 1.9, meta: 5, ordenes: ['escuchar', 'sello'], alFinal: true, tormenta: true,
+  texto: 'Ocho balizas piden ayuda, pero cuatro son trampas de la Urraca. Las auténticas ponen un sello calculado con una clave secreta. Calcula tú el sello de cada mensaje con sello() y ve solo si coincide.',
+  ayudas: ['for (const m of escuchar()) {\n  \n}', 'const texto = `${m.de} ${m.x} ${m.y}`', 'sello(texto)', 'if (m.sello === "") {\n  \n}', 'irA(m.x, m.y)', 'encender()', 'decir(m)'],
+  pista: 'Cada mensaje trae de, x, y y sello. El sello se calcula sobre los tres primeros, separados por espacios. No basta con que haya un sello: tiene que ser igual al que calculas tú.',
+  inicio: '// Este barco le cree a todo el mundo\nfor (const m of escuchar()) {\n  irA(m.x, m.y)\n  encender()\n}\n',
+  solucion: 'for (const m of escuchar()) {\n  const texto = `${m.de} ${m.x} ${m.y}`\n  if (sello(texto) === m.sello) {\n    irA(m.x, m.y)\n    encender()\n  }\n}\n',
+  tierra: 'En programación esto se llama HMAC y protege, por ejemplo, los avisos que una pasarela de pagos le envía a una tienda. El sello del juego tiene cuatro caracteres para que quepa en pantalla; uno real es mucho más largo.',
+  crea: marConTrampas },
 ];

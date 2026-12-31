@@ -163,13 +163,13 @@ void main(){ mat4 m=modelMatrix;
 #endif
  vO=position; vNO=normal; vN=mat3(m)*normal; vec4 w=m*vec4(position,1.); vP=w.xyz; vC=aCol; vM=aMat; gl_Position=projectionMatrix*viewMatrix*w; }`;
   const PBR_F = `${LIB} varying vec3 vO,vNO,vN,vP,vC; varying vec4 vM; ${CIELO}${LUCES}${SOMBRA}${BRDF}
-uniform sampler2D uTA,uTB; uniform vec3 uEmi; uniform float uEsc,uMasc,uPBR,uDetalle,tiempo;
+uniform sampler2D uTA,uTB; uniform vec3 uEmi,uTinte; uniform float uEsc,uMasc,uPBR,uDetalle,tiempo;
 void main(){
   vec3 N=normalize(vN),V=normalize(cameraPosition-vP); if(dot(N,V)<0.&&!gl_FrontFacing) N=-N;
   vec3 w=pow(abs(normalize(vNO)),vec3(4.)); w/=w.x+w.y+w.z; vec3 q=vO*uEsc;
   vec4 ax=texture2D(uTA,q.zy),ay=texture2D(uTA,q.xz),az=texture2D(uTA,q.xy),bx=texture2D(uTB,q.zy),by=texture2D(uTB,q.xz),bz=texture2D(uTB,q.xy);
   vec4 A=ax*w.x+ay*w.y+az*w.z,B=bx*w.x+by*w.y+bz*w.z; float k=vM.x*uPBR;
-  vec3 alb=vC*mix(vec3(1.),A.rgb,k); float ro=mix(vM.y,B.r*mix(1.,vM.y*2.,.3),k),me=mix(vM.z,max(vM.z,B.g),k);
+  vec3 alb=vC*uTinte*mix(vec3(1.),A.rgb,k); float ro=mix(vM.y,B.r*mix(1.,vM.y*2.,.3),k),me=mix(vM.z,max(vM.z,B.g),k);
   vec3 g=vec3(0.,bx.w-.5,bx.z-.5)*w.x+vec3(by.z-.5,0.,by.w-.5)*w.y+vec3(bz.z-.5,bz.w-.5,0.)*w.z;
   #ifdef TERRENO
    vec3 q2=q*.13; float mac=texture2D(uTA,q2.xz).a; vec3 g2=vec3(texture2D(uTB,q2.xz).z-.5,0.,texture2D(uTB,q2.xz).w-.5)*w.y+vec3(0.,texture2D(uTB,q2.zy).w-.5,texture2D(uTB,q2.zy).z-.5)*w.x+vec3(texture2D(uTB,q2.xy).z-.5,texture2D(uTB,q2.xy).w-.5,0.)*w.z; g+=g2*1.6;
@@ -201,7 +201,7 @@ void main(){
   const mats = [];
   function matPBR(tex, esc, o = {}, def = {}) {
     const m = new THREE.ShaderMaterial({ vertexShader: PBR_V, fragmentShader: PBR_F, defines: def, side: o.side ?? THREE.FrontSide,
-      uniforms: { ...U, uTA: u(tex[0].texture), uTB: u(tex[1].texture), uEmi: u(new V3()), uEsc: u(esc), uMasc: u(o.masc ?? 1) } });
+      uniforms: { ...U, uTA: u(tex[0].texture), uTB: u(tex[1].texture), uEmi: u(new V3()), uTinte: u(o.tinte ?? new V3(1, 1, 1)), uEsc: u(esc), uMasc: u(o.masc ?? 1) } });
     mats.push(m); return m;
   }
 
@@ -318,6 +318,15 @@ void main(){
   const radar = new THREE.Mesh(mods.radar, mBarco); radar.position.copy(mods.posRadar); barco.add(radar);
   const mRoca = matPBR(texR, .55); const mBalizaBase = () => { const m = matPBR(texC, .4); return m; };
   for (const o of [barco, radar, faro]) o.layers.enable(1);
+
+  // ---------- ondas de radio: aros que se abren sobre el agua ----------
+  // estilo 0 = aro simple (balizas), 1 = punteado (Urraca), 2 = doble (tu barco): no dependen solo del color.
+  const gOnda = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), VIDA = 2.6;
+  const ondas = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(gOnda, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    uniforms: { uC: u(new V3()), uA: u(0), uR: u(1), uE: u(0) }, vertexShader: 'varying vec2 vQ; void main(){ vQ=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: 'varying vec2 vQ; uniform vec3 uC; uniform float uA,uR,uE; float aro(float d){ return exp(-d*d*3.); } void main(){ float r=length(vQ)*uR,f=uR*.94; float a=aro(r-f); if(uE>1.5) a+=aro(r-f+3.); else if(uE>.5) a*=step(.4,fract(atan(vQ.y,vQ.x)*3.8197)); gl_FragColor=vec4(uC*a*uA,0.); }' })); m.visible = false; m.frustumCulled = false; m.renderOrder = 8; m.t = VIDA; mundo.add(m); return m; });
+  function onda(x, z, c, estilo = 0, retraso = 0) { const m = ondas.reduce((p, q) => q.t > p.t ? q : p); m.t = -retraso; m.position.set(x, 1.5, z); m.material.uniforms.uC.value.copy(c); m.material.uniforms.uE.value = estilo; }
+  function moverOndas(dt) { for (const m of ondas) { if (m.t < VIDA) m.t += dt; const k = m.t / VIDA; m.visible = k > 0 && k < 1; if (!m.visible) continue; const r = 3 + 52 * Math.sqrt(k); m.scale.setScalar(r); m.material.uniforms.uR.value = r; m.material.uniforms.uA.value = 2.6 * (1 - k) * (1 - k); } }
 
   // ---------- sombras ----------
   const sm = new THREE.WebGLRenderTarget(1024, 1024, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); sm.depthTexture = new THREE.DepthTexture(1024, 1024, THREE.UnsignedIntType); U.uSM.value = sm.depthTexture;
@@ -437,7 +446,7 @@ void main(){ vec3 c=texture2D(uT,vUv).rgb; if(uOn>.5) c+=texture2D(uB,vUv).rgb*u
     if (puntos.visible) { uP.tP.value = pA.textures[0]; uP.tV.value = pA.textures[1]; uP.uMov.value.copy(ref).sub(refA); uP.dt.value = Math.min(dts, .05); uP.uDir.value.set(e.dir.x, 0, e.dir.z); uP.uVel.value = Math.abs(e.vel); uP.uY.value = e.pos.y; uP.uIni.value = primero ? 1 : 0;
       if (e.estallido) uP.uEst.value.set(e.estallido.x - ref.x, e.estallido.y, e.estallido.z - ref.z, 1); else uP.uEst.value.w = 0; if (e.estallido?.c) mPun.uniforms.uChispa.value.copy(e.estallido.c).multiplyScalar(.2);
       pintar(mPar, pB); [pA, pB] = [pB, pA]; mPun.uniforms.tP.value = pA.textures[0]; mPun.uniforms.tV.value = pA.textures[1]; mPun.uniforms.uO.value.copy(ref); }
-    refA.copy(ref);
+    refA.copy(ref); moverOndas(dt);
     radar.rotation.y = t * 1.6; mMar.uniforms.uC.value.set(e.pos.x, e.pos.z);
     const fF = (e.faroOn ? 1 : .0) * (.12 + noche); haces.rotation.y = t * .5; haces.material.uniforms.uF.value = fF * 1.6; mFaro.uniforms.uEmi.value.set(1, .8, .5).multiplyScalar(e.faroOn ? 14 : 1.2);
     mBarco.uniforms.uEmi.value.copy(e.colorBarco).multiplyScalar(2.2 + noche * 3);
@@ -461,5 +470,7 @@ void main(){ vec3 c=texture2D(uT,vUv).rgb; if(uOn>.5) c+=texture2D(uB,vUv).rgb*u
   return { THREE, R, camara, mundo, barco, codigo, activo, aplicar, alternar, ajustar, cuadro, marEn, alturaEn, medir, get elev() { return elev; }, get noche() { return noche; }, get escala() { return escala; },
     nuevaBaliza() { const m = new THREE.Mesh(mods.baliza, mBalizaBase()); m.layers.enable(1); mundo.add(m); return m; },
     nuevaRoca(r) { const m = new THREE.Mesh(mods.roca, mRoca); m.scale.setScalar(r); m.layers.enable(1); mundo.add(m); return m; },
+    nuevoGuardia() { const mat = matPBR(texC, .33, { side: THREE.DoubleSide, tinte: new V3(.13, .1, .17) }), m = new THREE.Mesh(mods.barco, mat), r = new THREE.Mesh(mods.radar, mat); r.position.copy(mods.posRadar); m.add(r); mat.uniforms.uEmi.value.set(5, .5, 3.6); m.layers.enable(1); mundo.add(m); return m; },
+    onda, callar() { for (const m of ondas) m.t = VIDA; },
     quitar(m) { mundo.remove(m); const i = mats.indexOf(m.material); if (i >= 0 && m.material !== mRoca) { mats.splice(i, 1); m.material.dispose(); } } };
 }

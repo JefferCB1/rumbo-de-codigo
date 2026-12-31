@@ -31,10 +31,11 @@ Con Docker y Nginx:
 | `motor.js` | Render: cielo, mar, terreno, sombras, partículas y posproceso |
 | `modelos.js` | Geometría procedural de barco, balizas, faro, pinos y rocas |
 | `tecnicas.js` | Las 8 funciones GLSL que se editan en el taller |
-| `misiones.js` | Las 8 misiones: textos, pistas, soluciones y mapas |
+| `misiones.js` | Las misiones por isla: textos, pistas, soluciones y mapas |
+| `radio.js` | Sello de los mensajes de radio de la isla 1 |
 | `lenguaje.js` | Intérprete de JavaScript paso a paso |
 
 ## Cambios frecuentes
 
-- **Agregar una misión:** añade un objeto a `MISIONES` en `misiones.js`.
+- **Agregar una misión:** añade un objeto al final de `MISIONES` en `misiones.js`. El progreso se guarda por posición, así que no cambies el orden.
 - **Agregar una orden del barco:** añádela en `API()` dentro de `juego.js`.
