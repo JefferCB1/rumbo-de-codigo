@@ -1,6 +1,6 @@
 # Rumbo de código
 
-Juego 3D para aprender a programar. JavaScript + GLSL, sin paso de compilación.
+Juego 3D para aprender a programar. JavaScript + GLSL, sin paso de compilación. Link para jugar en linea https://jeffercb1.github.io/rumbo-de-codigo/
 
 ## Ejecutarlo
 
