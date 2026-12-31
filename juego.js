@@ -2,6 +2,7 @@
 import { TECNICAS } from './tecnicas.js';
 import { MISIONES, ISLAS } from './misiones.js';
 import { sellar, textoDe } from './radio.js';
+import { crearSonido } from './sonido.js';
 import { analizar, ejecutar, Fallo } from './lenguaje.js';
 
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -10,7 +11,7 @@ const movil = matchMedia('(pointer:coarse)').matches || innerWidth < 700, quieto
 const NOMBRES = ['Alba', 'Brisa', 'Coral', 'Delta', 'Estela', 'Faro', 'Garza', 'Himalia', 'Isla', 'Júpiter', 'Kraken', 'Luna'];
 
 // ---------- estado guardado ----------
-const CLAVE = 'rumbo-de-codigo-1'; let est = { mision: 0, hechas: {}, codigos: {}, modo: 'mis', tec: 'ola', blindadas: {} };
+const CLAVE = 'rumbo-de-codigo-1'; let est = { mision: 0, hechas: {}, codigos: {}, modo: 'mis', tec: 'ola', blindadas: {}, sonido: true };
 try { Object.assign(est, JSON.parse(localStorage.getItem(CLAVE) || '{}')); } catch {}
 if (MISIONES[est.ultima]) est.mision = est.ultima; if (!MISIONES[est.mision]) est.mision = 0;
 // Las versiones viejas del juego solo conocen 8 misiones: en «mision» se guarda siempre una que ellas puedan abrir.
@@ -77,7 +78,7 @@ const API = () => ({ ...Object.fromEntries((mision.ordenes || []).map(k => [k, R
   Math: { PI: Math.PI, ...Object.fromEntries('abs floor ceil round min max sqrt sin cos tan atan2 hypot pow sign random trunc'.split(' ').map(k => [k, Math[k]])) }, console: { log: decir } });
 
 const todas = () => boyas.every(q => q.on || q.no);
-function prender(o) { if (o.on) return; o.on = true; if (!mudo) { estallido = { x: o.vx, y: 3.6, z: o.vz, c: o.tono }; tEst = .35; campana(boyas.filter(q => q.on).length); }
+function prender(o) { if (o.on) return; o.on = true; if (!mudo) { estallido = { x: o.vx, y: 3.6, z: o.vz, c: o.tono }; tEst = .35; son()?.campana(boyas.filter(q => q.on).length); }
   if (todas() && (est.modo === 'nav' || !mision.alFinal)) ganar(); }
 function revisar() {
   if (mision.auto || est.modo === 'nav') for (const o of boyas) if (!o.on && Math.hypot(o.x - b.x, o.y + b.z) < (est.modo === 'nav' ? 9 : 2.5)) prender(o);
@@ -89,7 +90,7 @@ function revisar() {
 }
 const lineas = c => c.split('\n').map(l => l.replace(/\/\/.*/, '').trim()).filter(l => l && !/^[{}]+$/.test(l)).length;
 function ganar() {
-  ganado = true; if (mudo) return; fijo = null;
+  ganado = true; if (mudo) return; fijo = null; son()?.victoria();
   if (est.modo === 'nav') { aviso(`¡Todas encendidas en ${reloj.toFixed(1)} segundos!`); return; }
   const n = lineas(codigoActual()), corto = n <= mision.meta, i = est.mision; est.hechas[i] = Math.max(est.hechas[i] || 0, corto ? 2 : 1); guardar(); aviso('');
   const l = $('logro'), ult = i === 7, sigue = MISIONES[i + 1]?.isla === mision.isla; l.hidden = false; if ($('tierra')) $('tierra').hidden = false;
@@ -102,7 +103,7 @@ function ganar() {
 const dice = t => { if (!mudo) aviso(t); };
 function* espera(s) { yield { accion: dt => (s -= dt) <= 0 }; }
 function* escuchar() {
-  if (!mudo) { mensajes.forEach((m, i) => M.onda(m.x, -m.y, C.cian, 0, i * .1)); radioSuena([660, 880, 990]); }
+  if (!mudo) { mensajes.forEach((m, i) => M.onda(m.x, -m.y, C.cian, 0, i * .1)); son()?.radio('faro'); }
   yield* espera(1.4); if (!mudo) pintarRadio(true);
   return mensajes.map(m => ({ ...m }));
 }
@@ -110,7 +111,7 @@ function* transmitir(m) {
   if (!m || typeof m !== 'object') throw new Fallo('transmitir() necesita un mensaje entre llaves, con de, x e y.');
   if (!num(m.x) || !num(m.y)) throw new Fallo('El mensaje necesita una posición: x e y, con números.');
   const quien = String(m.de ?? '').trim().slice(0, 20), g = guardia, suya = quien.toLowerCase() === 'urraca';
-  if (!mudo) { M.onda(b.x, b.z, suya ? C.magenta : blanco, suya ? 1 : 2); radioSuena(suya ? [220, 196, 220] : [520, 520]); }
+  if (!mudo) { M.onda(b.x, b.z, suya ? C.magenta : blanco, suya ? 1 : 2); son()?.radio(suya ? 'urraca' : 'barco'); }
   yield* espera(1); if (!g) return;
   if (!suya) dice(quien ? `Guardia: «¿${quien}? A ti no te obedezco.»` : 'Guardia: «¿Quién habla? Ese mensaje no dice de quién es.»');
   else {
@@ -153,9 +154,9 @@ async function tormenta() {
   for (let n = 1; n <= MARES; n++) {
     l.querySelector('p').textContent = `Tu programa navega el mar ${n} de ${MARES}…`; await new Promise(r => setTimeout(r, quieto ? 0 : 60)); if (turno !== turnoTor) return;
     const def = mision.crea(), motivo = sinGraficos(def, arbol); if (!motivo) continue;
-    fijo = def; montar(def); l.hidden = true; aviso(`Perdiste en el mar ${n} de ${MARES}: ${motivo} Ese mar quedó listo: pulsa Ejecutar para verlo.`, true); return;
+    fijo = def; montar(def); l.hidden = true; son()?.error(); aviso(`Perdiste en el mar ${n} de ${MARES}: ${motivo} Ese mar quedó listo: pulsa Ejecutar para verlo.`, true); return;
   }
-  est.blindadas[i] = true; guardar(); document.querySelector(`.n[data-i="${i}"]`)?.classList.add('bli');
+  est.blindadas[i] = true; guardar(); son()?.victoria(true); document.querySelector(`.n[data-i="${i}"]`)?.classList.add('bli');
   l.innerHTML = `<h2>Blindada</h2><p>Tu programa resistió ${MARES} mares seguidos. Eso ya no es suerte: es una defensa.</p><div><button id="otra">Quedarme</button></div>`; $('otra').onclick = () => l.hidden = true;
 }
 
@@ -169,7 +170,7 @@ function correr() {
   botones();
 }
 let lin = 0;
-function fallo(e) { const l = e.linea ?? lin; if (!(e instanceof Fallo)) console.error(e); prog = accion = null; b.v = b.giroV = 0; aviso((l ? `Línea ${l}: ` : '') + (e instanceof Fallo ? e.message : 'El programa tropezó: ' + e.message), true); botones(); marca(l, true); }
+function fallo(e) { const l = e.linea ?? lin; if (!(e instanceof Fallo)) console.error(e); son()?.error(); prog = accion = null; b.v = b.giroV = 0; aviso((l ? `Línea ${l}: ` : '') + (e instanceof Fallo ? e.message : 'El programa tropezó: ' + e.message), true); botones(); marca(l, true); }
 function avanzaPrograma(dt) {
   if (!prog) return; dt *= rapido;
   try {
@@ -262,10 +263,18 @@ addEventListener('blur', () => { for (const k in tim) tim[k] = 0; });
   z.onpointerup = z.onpointercancel = e => { P.delete(e.pointerId); sep = 0; }; z.addEventListener('wheel', e => { e.preventDefault(); cam.dist = lim(cam.dist * Math.exp(e.deltaY * .001), 9, 110); }, { passive: false }); }
 
 // ---------- sonido ----------
-let au = null; function campana(n) { if (!au) return; const t = au.c.currentTime; [1, 2.01, 3.9].forEach((k, i) => { const o = au.c.createOscillator(), g = au.c.createGain(); o.frequency.value = 330 * Math.pow(2, [0, 2, 4, 7, 9, 12, 14, 16][n % 8] / 12) * k; g.gain.setValueAtTime(.12 / (i + 1), t); g.gain.exponentialRampToValueAtTime(.0001, t + 1.6 / (i + 1)); o.connect(g).connect(au.c.destination); o.start(t); o.stop(t + 1.7); }); }
-function radioSuena(f) { if (!au) return; f.forEach((h, i) => { const t = au.c.currentTime + i * .11, o = au.c.createOscillator(), g = au.c.createGain(); o.type = h < 400 ? 'sawtooth' : 'sine'; o.frequency.value = h; g.gain.setValueAtTime(.05, t); g.gain.exponentialRampToValueAtTime(.0001, t + .1); o.connect(g).connect(au.c.destination); o.start(t); o.stop(t + .12); }); }
-$('sonido').onclick = async e => { if (au) { au.c.close(); au = null; e.target.textContent = 'Sonido'; return; }
-  try { const c = new AudioContext(), B = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = B.getChannelData(0); let q = 0; for (let i = 0; i < d.length; i++) { q = q * .985 + (Math.random() * 2 - 1) * .06; d[i] = q; } const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = B; s.loop = true; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = .25; s.connect(f).connect(g).connect(c.destination); s.start(); await c.resume(); au = { c, f, g }; e.target.textContent = 'Silenciar'; } catch { aviso('Este navegador no permitió el sonido.', false, 2500); } };
+// Suena desde la primera vez que el jugador toca algo (antes, el navegador no lo permite) y se puede silenciar.
+let au = null; const son = () => au && est.sonido && au.c.state === 'running' ? au : null;
+const rotularSonido = () => { $('sonido').textContent = son() ? 'Silenciar' : 'Activar sonido'; };
+function sonar(si) {
+  est.sonido = si; guardar();
+  try { if (si && !au) { au = crearSonido(new AudioContext()); au.c.onstatechange = rotularSonido; } if (au) si ? au.c.resume() : au.c.suspend(); }
+  catch (e) { console.error(e); aviso('Este navegador no permitió el sonido.', false, 2500); }
+  rotularSonido();
+}
+$('sonido').onclick = () => sonar(!son());
+for (const ev of ['click', 'keydown']) addEventListener(ev, e => { if (est.sonido && !son() && !e.target.closest?.('#sonido')) sonar(true); }, true);
+document.addEventListener('visibilitychange', () => { if (au && est.sonido) document.hidden ? au.c.suspend() : au.c.resume(); });
 
 // ---------- carta náutica ----------
 function carta() {
@@ -315,7 +324,7 @@ function paso(dt) {
   let dh = b.h - cam.h; cam.h += dh * Math.min(1, dt * 1.6); const a = cam.h + cam.yaw, cp = Math.cos(cam.pitch), ap = M.camara.aspect < .9 ? 1.25 : 1, D = cam.dist * ap; const tx = b.x + sx * Math.max(0, 1), tz = b.z + sz; const cx = tx + Math.sin(a) * cp * D, cz = tz - Math.cos(a) * cp * D; let cy = 2.6 + Math.sin(cam.pitch) * D; cy = Math.max(cy, M.marEn(cx, cz, tiempo) + 1.3, M.alturaEn(cx, cz) + 2);
   M.camara.position.set(cx, cy, cz); M.camara.lookAt(tx, 2.2 + b.y * .25, tz); if (!quieto) M.camara.rotateZ(Math.sin(tiempo * .4) * .004);
   M.cuadro(dt, tiempo, { pos: { x: b.x, y: b.y, z: b.z }, dir: { x: sx, z: sz }, vel: b.v, estallido, luces, colorBarco, faroOn: !!est.hechas[7] || M.noche > .6 });
-  if (au) au.g.gain.value = .2 + Math.abs(b.v) * .012;
+  son()?.mover(b.v, valores.mar);
   // interfaz
   hudT -= dt; if (hudT < 0) { hudT = .08; carta(); const q = boyas.filter(o => !o.no), n = q.filter(o => o.on).length; $('hud').innerHTML = est.modo === 'tal' ? `<b>${(Math.abs(b.v) * 1.94).toFixed(0)} nudos</b>` : `<b>${mision.auto || est.modo === 'nav' ? `${n} de ${q.length} baliza${q.length === 1 ? '' : 's'}` : `${n} encendida${n === 1 ? '' : 's'}`}</b>${est.modo === 'nav' ? `${reloj.toFixed(1)} s, ${(Math.abs(b.v) * 1.94).toFixed(0)} nudos` : ''}${bateria && est.modo === 'mis' ? `Batería ${Math.max(0, Math.round(bateria - b.gasto))} m<i><span style="width:${lim(100 - b.gasto / bateria * 100, 0, 100)}%"></span></i>` : ''}`; }
   const W = $('escena').clientWidth, H = $('escena').clientHeight; for (const o of guardia ? [...boyas, guardia] : boyas) { v3.set(o.vx, o.m.position.y + 5, o.vz).project(M.camara); const ver = est.modo === 'mis' && v3.z < 1 && Math.abs(v3.x) < .95 && v3.y < .95 && !((v3.x * .5 + .5) * W > W - $('carta').clientWidth - 50 && (-v3.y * .5 + .5) * H < $('carta').clientHeight + 70); o.et.hidden = !ver; if (ver) { const t = o.nombre + (o.energia !== undefined ? ` ${o.on ? 100 : o.energia}` : ''); if (o.et.textContent !== t) o.et.textContent = t; o.et.style.transform = `translate(${(v3.x * .5 + .5) * W}px,${(-v3.y * .5 + .5) * H}px) translate(-50%,-100%)`; } }
@@ -330,8 +339,8 @@ async function arrancar(d) {
     v3 = new T.Vector3(); blanco = new T.Vector3(1, .92, .78); C.rojo = new T.Vector3(1, .12, .06); C.verde = new T.Vector3(.12, 1, .3); C.cian = new T.Vector3(.2, 1, .85); C.ambar = new T.Vector3(1, .5, .08); C.magenta = new T.Vector3(1, .1, .72); colorBarco = new T.Vector3(.2, .9, 1);
     M = crearMotor(T, $('gl'), movil); if (quieto) { valores.uBlur = 0; M.ajustar('uBlur', 0); }
   } catch (e) { console.error(e); $('paso').textContent = /WebGL|context/i.test(e.message) ? 'Este navegador no pudo iniciar WebGL 2. Prueba con Chrome o Safari actualizados.' : 'No se pudo cargar el juego. Revisa la conexión y recarga la página.'; return; }
-  document.querySelectorAll('#modos button').forEach(q => q.onclick = () => modo(q.dataset.m)); modo(est.modo); for (const i of ['hud', 'carta', 'sonido']) $(i).hidden = false; $('carga').remove(); listo = true;
-  window.__rumbo = { M, est, b, cam, paso, correr, modo, cargarMision, pintarPanel, ambiente, tormenta, sinGraficos, get mision() { return mision; }, get guardia() { return guardia; }, get fijo() { return fijo; }, get prog() { return prog; }, get ganado() { return ganado; }, set rapido(v) { rapido = v; }, avanzaPrograma };
+  document.querySelectorAll('#modos button').forEach(q => q.onclick = () => modo(q.dataset.m)); modo(est.modo); for (const i of ['hud', 'carta', 'sonido']) $(i).hidden = false; $('carga').remove(); listo = true; rotularSonido();
+  window.__rumbo = { M, est, b, cam, paso, correr, modo, cargarMision, pintarPanel, ambiente, tormenta, sinGraficos, get mision() { return mision; }, get guardia() { return guardia; }, get fijo() { return fijo; }, get au() { return au; }, get prog() { return prog; }, get ganado() { return ganado; }, set rapido(v) { rapido = v; }, avanzaPrograma };
   requestAnimationFrame(t => { ult = t; tick(t); });
 }
 caliente?.ready ? caliente.ready(arrancar) : arrancar(caliente?.data);

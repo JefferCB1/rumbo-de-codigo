@@ -33,6 +33,7 @@ Con Docker y Nginx:
 | `tecnicas.js` | Las 8 funciones GLSL que se editan en el taller |
 | `misiones.js` | Las misiones por isla: textos, pistas, soluciones y mapas |
 | `radio.js` | Sello de los mensajes de radio de la isla 1 |
+| `sonido.js` | Mar, motor, radio y campanas, generados por código |
 | `lenguaje.js` | Intérprete de JavaScript paso a paso |
 
 ## Cambios frecuentes
